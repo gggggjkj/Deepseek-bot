@@ -2,6 +2,7 @@
 
 const express = require('express');
 const line = require('@line/bot-sdk');
+const nodemailer = require('nodemailer');
 
 const required = ['LINE_CHANNEL_ACCESS_TOKEN', 'LINE_CHANNEL_SECRET', 'DEEPSEEK_API_KEY'];
 const missing = required.filter((key) => !process.env[key]);
@@ -46,12 +47,14 @@ app.post('/webhook', line.middleware(lineConfig), async (req, res) => {
 async function handleEvent(event) {
   if (event.type !== 'message' || !['text', 'image'].includes(event.message.type) || !event.replyToken) return;
   const source = event.source || {};
+  const chatId = source.groupId || source.roomId || source.userId;
+  if (!chatId) return;
+  // Forward every incoming text/image before applying the group's @mention reply rule.
+  await forwardMessageToEmail(event, chatId).catch((err) => console.error('Email forwarding failed:', err));
   // In group and multi-person room chats, only respond when LINE marks this bot as mentioned.
   const isGroupChat = Boolean(source.groupId || source.roomId);
   if (isGroupChat && !(await isMentionedBot(event.message))) return;
   // Group members share one context; one-to-one chats keep an individual context.
-  const chatId = source.groupId || source.roomId || source.userId;
-  if (!chatId) return;
   const rawMessage = event.message.type === 'text' ? event.message.text : '';
   const message = (isGroupChat ? removeBotMention(rawMessage, event.message) : rawMessage).trim()
     || (event.message.type === 'image' ? '請描述這張圖片。' : '');
@@ -112,6 +115,48 @@ async function handleEvent(event) {
     console.error('Message handling failed:', err);
     await reply(event.replyToken, '⚠️ 目前無法取得 AI 回覆，請稍後再試。');
   }
+}
+
+function getMailTransport() {
+  const { MAIL_SMTP_HOST, MAIL_SMTP_PORT, MAIL_SMTP_USER, MAIL_SMTP_PASSWORD } = process.env;
+  if (!MAIL_SMTP_HOST || !MAIL_SMTP_USER || !MAIL_SMTP_PASSWORD) return null;
+  return nodemailer.createTransport({
+    host: MAIL_SMTP_HOST,
+    port: Number(MAIL_SMTP_PORT) || 465,
+    secure: Number(MAIL_SMTP_PORT || 465) === 465,
+    auth: { user: MAIL_SMTP_USER, pass: MAIL_SMTP_PASSWORD },
+  });
+}
+
+async function forwardMessageToEmail(event, chatId) {
+  const to = process.env.FORWARD_TO_EMAIL || '510133@email.wlsh.tyc.edu.tw';
+  const transport = getMailTransport();
+  if (!transport) {
+    console.warn('Email forwarding skipped: configure MAIL_SMTP_HOST, MAIL_SMTP_USER, and MAIL_SMTP_PASSWORD.');
+    return;
+  }
+  const source = event.source || {};
+  const senderName = source.userId ? await getLineDisplayName(source) : null;
+  const chatType = source.groupId ? 'LINE 群組' : source.roomId ? 'LINE 多人聊天室' : 'LINE 私聊';
+  const text = event.message.type === 'text' ? event.message.text : '（收到圖片）';
+  const attachments = [];
+  if (event.message.type === 'image') {
+    const response = await fetch(`https://api-data.line.me/v2/bot/message/${encodeURIComponent(event.message.id)}/content`, {
+      headers: { Authorization: `Bearer ${lineConfig.channelAccessToken}` },
+      signal: AbortSignal.timeout(30000),
+    });
+    if (!response.ok) throw new Error(`LINE image download failed: HTTP ${response.status}`);
+    const mime = response.headers.get('content-type') || 'image/jpeg';
+    const ext = ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp' })[mime] || 'jpg';
+    attachments.push({ filename: `line-image-${event.message.id}.${ext}`, content: Buffer.from(await response.arrayBuffer()), contentType: mime });
+  }
+  await transport.sendMail({
+    from: process.env.MAIL_FROM || process.env.MAIL_SMTP_USER,
+    to,
+    subject: `[LINE轉傳] ${chatType}｜${senderName || '未知發話者'}`,
+    text: `${chatType}\n發話者：${senderName || '未知發話者'}\n聊天室 ID：${chatId}\n時間：${new Date(event.timestamp || Date.now()).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei' })}\n\n${text}`,
+    attachments,
+  });
 }
 
 function removeBotMention(text, message) {

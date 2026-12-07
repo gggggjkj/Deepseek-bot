@@ -17,6 +17,18 @@ services:
         sync: false
       - key: NVIDIA_API_KEY
         sync: false
+      - key: FORWARD_TO_EMAIL
+        value: 510133@email.wlsh.tyc.edu.tw
+      - key: MAIL_SMTP_HOST
+        sync: false
+      - key: MAIL_SMTP_PORT
+        value: "465"
+      - key: MAIL_SMTP_USER
+        sync: false
+      - key: MAIL_SMTP_PASSWORD
+        sync: false
+      - key: MAIL_FROM
+        sync: false
       - key: SYSTEM_PROMPT
         value: 你是一位聰明、友善且條理分明的 AI 助理，請一律使用繁體中文（台灣習慣用語）回答問題。
       - key: DEEPSEEK_MODEL
