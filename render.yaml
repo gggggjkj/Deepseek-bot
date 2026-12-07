@@ -18,7 +18,7 @@ services:
       - key: NVIDIA_API_KEY
         sync: false
       - key: FORWARD_TO_EMAIL
-        value: 510133@email.wlsh.tyc.edu.tw
+        value: eden99121@gmail.com
       - key: MAIL_SMTP_HOST
         sync: false
       - key: MAIL_SMTP_PORT

@@ -129,7 +129,7 @@ function getMailTransport() {
 }
 
 async function forwardMessageToEmail(event, chatId) {
-  const to = process.env.FORWARD_TO_EMAIL || '510133@email.wlsh.tyc.edu.tw';
+  const to = process.env.FORWARD_TO_EMAIL || 'eden99121@gmail.com';
   const transport = getMailTransport();
   if (!transport) {
     console.warn('Email forwarding skipped: configure MAIL_SMTP_HOST, MAIL_SMTP_USER, and MAIL_SMTP_PASSWORD.');
