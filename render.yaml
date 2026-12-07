@@ -19,15 +19,9 @@ services:
         sync: false
       - key: FORWARD_TO_EMAIL
         value: eden99121@gmail.com
-      - key: MAIL_SMTP_HOST
+      - key: RESEND_API_KEY
         sync: false
-      - key: MAIL_SMTP_PORT
-        value: "465"
-      - key: MAIL_SMTP_USER
-        sync: false
-      - key: MAIL_SMTP_PASSWORD
-        sync: false
-      - key: MAIL_FROM
+      - key: RESEND_FROM_EMAIL
         sync: false
       - key: SYSTEM_PROMPT
         value: 你是一位聰明、友善且條理分明的 AI 助理，請一律使用繁體中文（台灣習慣用語）回答問題。

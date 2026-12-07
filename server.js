@@ -2,7 +2,6 @@
 
 const express = require('express');
 const line = require('@line/bot-sdk');
-const nodemailer = require('nodemailer');
 
 const required = ['LINE_CHANNEL_ACCESS_TOKEN', 'LINE_CHANNEL_SECRET', 'DEEPSEEK_API_KEY'];
 const missing = required.filter((key) => !process.env[key]);
@@ -117,22 +116,12 @@ async function handleEvent(event) {
   }
 }
 
-function getMailTransport() {
-  const { MAIL_SMTP_HOST, MAIL_SMTP_PORT, MAIL_SMTP_USER, MAIL_SMTP_PASSWORD } = process.env;
-  if (!MAIL_SMTP_HOST || !MAIL_SMTP_USER || !MAIL_SMTP_PASSWORD) return null;
-  return nodemailer.createTransport({
-    host: MAIL_SMTP_HOST,
-    port: Number(MAIL_SMTP_PORT) || 465,
-    secure: Number(MAIL_SMTP_PORT || 465) === 465,
-    auth: { user: MAIL_SMTP_USER, pass: MAIL_SMTP_PASSWORD },
-  });
-}
-
 async function forwardMessageToEmail(event, chatId) {
   const to = process.env.FORWARD_TO_EMAIL || 'eden99121@gmail.com';
-  const transport = getMailTransport();
-  if (!transport) {
-    console.warn('Email forwarding skipped: configure MAIL_SMTP_HOST, MAIL_SMTP_USER, and MAIL_SMTP_PASSWORD.');
+  const apiKey = process.env.RESEND_API_KEY;
+  const from = process.env.RESEND_FROM_EMAIL;
+  if (!apiKey || !from) {
+    console.warn('Email forwarding skipped: configure RESEND_API_KEY and RESEND_FROM_EMAIL.');
     return;
   }
   const source = event.source || {};
@@ -148,15 +137,21 @@ async function forwardMessageToEmail(event, chatId) {
     if (!response.ok) throw new Error(`LINE image download failed: HTTP ${response.status}`);
     const mime = response.headers.get('content-type') || 'image/jpeg';
     const ext = ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp' })[mime] || 'jpg';
-    attachments.push({ filename: `line-image-${event.message.id}.${ext}`, content: Buffer.from(await response.arrayBuffer()), contentType: mime });
+    attachments.push({ filename: `line-image-${event.message.id}.${ext}`, content: Buffer.from(await response.arrayBuffer()).toString('base64'), content_type: mime });
   }
-  await transport.sendMail({
-    from: process.env.MAIL_FROM || process.env.MAIL_SMTP_USER,
-    to,
-    subject: `[LINE轉傳] ${chatType}｜${senderName || '未知發話者'}`,
-    text: `${chatType}\n發話者：${senderName || '未知發話者'}\n聊天室 ID：${chatId}\n時間：${new Date(event.timestamp || Date.now()).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei' })}\n\n${text}`,
-    attachments,
+  const response = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      from,
+      to: [to],
+      subject: `[LINE轉傳] ${chatType}｜${senderName || '未知發話者'}`,
+      text: `${chatType}\n發話者：${senderName || '未知發話者'}\n聊天室 ID：${chatId}\n時間：${new Date(event.timestamp || Date.now()).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei' })}\n\n${text}`,
+      attachments,
+    }),
+    signal: AbortSignal.timeout(30000),
   });
+  if (!response.ok) throw new Error(`Resend API HTTP ${response.status}: ${(await response.text()).slice(0, 1000)}`);
 }
 
 function removeBotMention(text, message) {
